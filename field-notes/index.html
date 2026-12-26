@@ -1,0 +1,24 @@
+---
+layout: layouts/base.njk
+title: Field Notes
+description: Quick travel tips, candid takes and warnings from the road.
+---
+<main id="main-content">
+  <section class="cms-blog">
+    <div class="section-inner">
+      <div class="section-heading">
+        <div><p class="eyebrow">From the road</p><h1>Field Notes</h1></div>
+        <p>What I’d do again, what I’d skip and what I wish I’d known before I went.</p>
+      </div>
+      <div class="blog-controls note-filters" aria-label="Filter field notes">
+        <button type="button" data-kind="" aria-pressed="true">All notes</button>
+        <button type="button" data-kind="Hot tip" aria-pressed="false">Hot tips</button>
+        <button type="button" data-kind="Hot take" aria-pressed="false">Hot takes</button>
+        <button type="button" data-kind="Warning" aria-pressed="false">Warnings</button>
+        <input type="search" placeholder="Search places and notes" aria-label="Search field notes" data-note-search>
+      </div>
+      <div class="notes-grid" data-notes aria-live="polite"></div>
+    </div>
+  </section>
+</main>
+<script type="module" src="/js/notes.js"></script>

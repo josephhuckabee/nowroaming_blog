@@ -14,7 +14,10 @@ async function initAdminNav() {
   const email = session.user.email?.toLowerCase();
   if (cmsConfig.adminEmail && email !== cmsConfig.adminEmail.toLowerCase()) return;
   const { data: profile, error } = await supabase.from("users").select("role").eq("id", session.user.id).maybeSingle();
-  if (!error && profile?.role === "admin") adminNav.hidden = false;
+  if (!error && profile?.role === "admin") {
+    adminNav.hidden = false;
+    document.querySelector("[data-login-link]").hidden = true;
+  }
 }
 
 logoutButton?.addEventListener("click", async () => {

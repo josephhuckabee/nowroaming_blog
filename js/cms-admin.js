@@ -1,4 +1,5 @@
-import DOMPurify from "https://esm.sh/dompurify@3.2.6";
+import { sanitizeRichText } from "./rich-text.js";
+import { storyMatches } from "./search.js";
 import {
   supabase,
   cmsConfig,
@@ -15,7 +16,7 @@ const loginForm = document.querySelector("[data-admin-login]");
 const logoutButtons = document.querySelectorAll("[data-admin-logout]");
 const appNodes = document.querySelectorAll(".admin-app");
 const messageEl = document.querySelector("[data-admin-message]");
-const protectedPages = new Set(["dashboard", "posts", "drafts", "editor", "media", "settings", "categories", "tags", "routes", "checkins", "account"]);
+const protectedPages = new Set(["dashboard", "posts", "drafts", "editor", "media", "settings", "categories", "tags", "routes", "checkins", "account", "field-notes"]);
 const configProblem = supabaseKeyProblem(cmsConfig.supabaseAnonKey);
 let leaflet;
 
@@ -130,11 +131,19 @@ async function revealApp() {
   loginForm?.setAttribute("hidden", "");
   appNodes.forEach((node) => node.removeAttribute("hidden"));
   if (page === "dashboard" || page === "posts" || page === "drafts") await initPosts(page === "drafts" ? "draft" : "");
+  document.querySelector("[data-import-stories]")?.addEventListener("change", importDrafts);
   if (page === "editor") await initEditor();
   if (page === "media") await initMedia();
   if (page === "settings") await initSettings();
   if (page === "categories") await initTerms("categories");
   if (page === "tags") await initTerms("tags");
+  if (page === "field-notes") await initSimpleManager("field_notes", [
+    { name: "title", label: "Title", required: true },
+    { name: "kind", label: "Type", type: "select", options: ["Hot tip", "Hot take", "Warning"] },
+    { name: "city", label: "City or place" },
+    { name: "body", label: "Note (up to 500 characters)", type: "textarea", required: true },
+    { name: "is_public", label: "Visibility", type: "select", options: ["false", "true"] }
+  ]);
   if (page === "routes") await initSimpleManager("routes", routeFields());
   if (page === "checkins") await initCheckins();
   if (page === "account") await initAccount();
@@ -192,7 +201,7 @@ async function initPosts(forcedStatus = "") {
 function renderPosts(posts, table, query, status, category, sort) {
   const needle = query.trim().toLowerCase();
   const filtered = posts
-    .filter((post) => !needle || [post.title, post.excerpt, post.body_html, ...post.categories.map((x) => x.name), ...post.tags.map((x) => x.name)].join(" ").toLowerCase().includes(needle))
+    .filter((post) => storyMatches(needle, post))
     .filter((post) => !status || post.status === status)
     .filter((post) => !category || post.categories.some((item) => item.slug === category))
     .sort((a, b) => sort === "oldest" ? new Date(a.updated_at) - new Date(b.updated_at) : new Date(b.updated_at) - new Date(a.updated_at));
@@ -205,11 +214,24 @@ function renderPosts(posts, table, query, status, category, sort) {
       </div>
       <div class="admin-actions">
         <a class="button secondary" href="${editPostHref(post.id)}">Edit</a>
+        <button class="button secondary" type="button" data-archive="${post.id}">${post.status === "archived" ? "Restore draft" : "Archive"}</button>
         <button class="button secondary" type="button" data-duplicate="${post.id}">Duplicate</button>
         <button class="button secondary" type="button" data-delete="${post.id}">Delete</button>
       </div>
     </article>
   `).join("") : `<p class="admin-message">No posts found.</p>`;
+
+  table.querySelectorAll("[data-archive]").forEach(button => button.addEventListener("click", async () => {
+    const post = posts.find(item => item.id === button.dataset.archive);
+    const restore = post.status === "archived";
+    if (!restore && !confirm(`Archive “${post.title}”? It will leave the public journal.`)) return;
+    const { error } = await supabase.from("posts").update({
+      status: restore ? "draft" : "archived", scheduled_for: null, publish_at: null, published_at: null
+    }).eq("id", post.id);
+    if (error) return alert(error.message);
+    await safeRefreshMediaFlags();
+    location.reload();
+  }));
 
   table.querySelectorAll("[data-delete]").forEach((button) => button.addEventListener("click", async () => {
     if (!confirm("Delete this post?")) return;
@@ -222,11 +244,61 @@ function renderPosts(posts, table, query, status, category, sort) {
   table.querySelectorAll("[data-duplicate]").forEach((button) => button.addEventListener("click", async () => {
     const source = posts.find((post) => post.id === button.dataset.duplicate);
     const copy = { ...source, title: `${source.title} copy`, slug: `${source.slug}-copy-${Date.now()}`, status: "draft", published_at: null };
-    ["id", "created_at", "updated_at", "categories", "tags", "post_categories", "post_tags"].forEach((key) => delete copy[key]);
+    ["id", "created_at", "updated_at", "categories", "tags", "post_categories", "post_tags", "search_vector"].forEach((key) => delete copy[key]);
     const { error } = await supabase.from("posts").insert(copy);
     if (error) alert(error.message);
     location.reload();
   }));
+}
+
+async function importDrafts(event) {
+  const input = event.target;
+  const result = document.querySelector("[data-import-result]");
+  const files = new Map([...input.files].map(file => [file.name, file]));
+  if (!files.has("stories.json")) return setMessage("Choose the folder that contains stories.json.", result);
+  input.disabled = true;
+  let added = 0;
+  try {
+    const stories = JSON.parse(await files.get("stories.json").text());
+    if (!Array.isArray(stories) || !stories.length) throw new Error("No stories in this folder.");
+    if (!confirm(`Upload photos and create up to ${stories.length} private drafts?`)) return;
+    for (const story of stories) {
+      const slug = slugify(story.slug);
+      if (!slug || !story.title?.trim()) throw new Error("Each story needs a title and slug.");
+      const existing = await supabase.from("posts").select("id").eq("slug", slug).maybeSingle();
+      if (existing.error) throw existing.error;
+      if (existing.data) continue;
+      setMessage(`Uploading ${story.title}…`, result);
+      const template = document.createElement("template");
+      template.innerHTML = story.body;
+      const images = [...template.content.querySelectorAll("img")];
+      const names = new Set([story.cover, ...images.map(img => img.getAttribute("src"))]);
+      const urls = new Map();
+      for (const name of names) {
+        const file = files.get(name);
+        if (!file?.type.startsWith("image/")) throw new Error(`Missing photo ${name}`);
+        const { data, error } = await uploadMediaFile(file, "journal");
+        if (error) throw error;
+        urls.set(name, data.url);
+      }
+      for (const image of images) image.src = urls.get(image.getAttribute("src"));
+      const { data, error } = await savePostRecord({
+        slug, title: story.title, status: "draft", city: story.city, excerpt: story.excerpt,
+        published_at: story.date ? story.date + "T12:00:00Z" : null, featured_image_url: urls.get(story.cover),
+        body_html: sanitizeRichText(template.innerHTML), reading_time_minutes: estimateReadTime(template.innerHTML)
+      });
+      if (error) throw error;
+      added++;
+      await syncTaxonomy(data.id, [], story.tags || []);
+    }
+    setMessage(`Added ${added} drafts. Skipped ${stories.length - added} existing posts.`, result);
+    if (added) location.href = "/admin/drafts/";
+  } catch (error) {
+    setMessage(`Added ${added} drafts. ${error.message}`, result);
+  } finally {
+    input.value = "";
+    input.disabled = false;
+  }
 }
 
 function editPostHref(id) {
@@ -258,6 +330,8 @@ async function initEditor() {
   const markSaved = () => {
     dirty = false;
     setSaveStatus("Saved");
+    document.querySelector("[data-save-post]").textContent = loadedPost && loadedPost.status !== "draft" ? "Save changes" : "Save draft";
+    document.querySelector("[data-current-post-status]").textContent = statusLabel(loadedPost);
     updateSeoPreview(form);
   };
 
@@ -272,7 +346,7 @@ async function initEditor() {
 
   editor.addEventListener("input", markDirty);
   form.querySelectorAll("input, textarea, select").forEach((control) => {
-    if (control.matches("[data-editor-image-input], [data-related-picker]")) return;
+    if (control.matches("[data-editor-media-input], [data-related-picker]")) return;
     control.addEventListener("input", markDirty);
     control.addEventListener("change", markDirty);
   });
@@ -306,15 +380,20 @@ async function initEditor() {
       loadedPost = normalizePost(data);
       fillEditor(form, editor, loadedPost);
       maybeRestoreAutosave(form, editor, loadedPost);
+      previewPrivateMedia(editor);
     }
   }
-  setupEditorImageUploads(editor, markDirty);
+  setupEditorMediaUploads(editor, markDirty);
   setupKeyboardShortcuts(form);
   updateSeoPreview(form);
   markSaved();
 
   const savePost = async ({ autosave = false, publish = false, unpublish = false } = {}) => {
     if (saving) return null;
+    if (!form.title.value.trim()) {
+      if (!autosave) setMessage("Give the post a title first.", message);
+      return null;
+    }
     saving = true;
     setSaveStatus(autosave ? "Saving..." : "Saving...");
     let payload;
@@ -329,7 +408,7 @@ async function initEditor() {
     if (publish) {
       const now = new Date().toISOString();
       payload.status = "published";
-      payload.published_at = now;
+      payload.published_at = form.published_at.value || now;
       payload.publish_at = payload.published_at;
       payload.scheduled_for = null;
     }
@@ -356,30 +435,35 @@ async function initEditor() {
     }
     if (autosave) {
       payload.status = "draft";
-      payload.published_at = null;
+      payload.published_at = loadedPost?.published_at || null;
       payload.publish_at = null;
       payload.scheduled_for = null;
     }
     const { data, error } = await savePostRecord(payload, postId);
-    saving = false;
     if (error) {
+      saving = false;
       setSaveStatus(autosave ? "Autosave failed" : "Unsaved changes");
       setMessage(error.message, message);
       return null;
     }
+    postId = data.id;
+    loadedPost = normalizePost(data);
+    history.replaceState(null, "", editPostHref(data.id));
     try {
       await syncTaxonomy(data.id, fieldList(form.categories.value), fieldList(form.tags.value));
       await safeRefreshMediaFlags();
     } catch (syncError) {
       setMessage(syncError.message, message);
+      setSaveStatus("Check categories and tags");
       return null;
+    } finally {
+      saving = false;
     }
-    postId = data.id;
-    loadedPost = normalizePost(data);
+    form.status.value = data.status;
+    form.published_at.value = data.published_at || "";
     if (deleteButton) deleteButton.hidden = false;
     setMessage(autosave ? "" : "Saved.", message);
     markSaved();
-    history.replaceState(null, "", editPostHref(data.id));
     return data;
   };
 
@@ -389,7 +473,7 @@ async function initEditor() {
   });
 
   document.querySelector("[data-preview-post]")?.addEventListener("click", async () => {
-    if (dirty || !postId) await savePost();
+    if ((dirty || !postId) && !await savePost()) return;
     if (postId) {
       window.open(`/blog/post/?preview=${encodeURIComponent(postId)}`, "_blank", "noopener");
       return;
@@ -397,7 +481,7 @@ async function initEditor() {
     previewPost(form, editor);
   });
   document.querySelector("[data-publish-post]")?.addEventListener("click", () => {
-    form.status.value = "published";
+    if (!form.reportValidity()) return;
     savePost({ publish: true });
   });
   document.querySelector("[data-unpublish-post]")?.addEventListener("click", () => {
@@ -422,6 +506,7 @@ async function initEditor() {
     if (!postId || !confirm("Delete this post?")) return;
     const { error } = await supabase.from("posts").delete().eq("id", postId);
     if (error) return setMessage(error.message, message);
+    dirty = false;
     await safeRefreshMediaFlags();
     location.href = "/admin/posts/";
   });
@@ -494,7 +579,7 @@ function insertBlock(type, editor) {
   if (type === "table") html = `<table><tbody><tr><th>Heading</th><th>Heading</th></tr><tr><td>Cell</td><td>Cell</td></tr></tbody></table>`;
   if (type === "hr") html = `<hr>`;
   if (type === "image") {
-    document.querySelector("[data-editor-image-input]")?.click();
+    document.querySelector("[data-editor-media-input]")?.click();
     return;
   }
   if (type === "youtube") {
@@ -507,8 +592,8 @@ function insertBlock(type, editor) {
 
 function insertHtmlAtCursor(html, editor) {
   if (!html) return;
+  editor.focus();
   document.execCommand("insertHTML", false, html);
-  editor?.focus();
 }
 
 function insertTravelDayTemplate(form, editor) {
@@ -559,7 +644,7 @@ function applyAutosavePayload(form, editor, payload) {
   });
   form.categories.value = (payload.categories || []).join(", ");
   form.tags.value = (payload.tags || []).join(", ");
-  editor.innerHTML = sanitizeRichText(payload.body_html || "");
+  editor.innerHTML = editorMediaHtml(sanitizeRichText(payload.body_html || ""));
 }
 
 function updateSeoPreview(form) {
@@ -582,7 +667,7 @@ function updateSeoPreview(form) {
   if (previewSocialTitle) previewSocialTitle.textContent = socialTitle;
   if (previewSocialDescription) previewSocialDescription.textContent = socialDescription;
   if (previewSocialImage) {
-    previewSocialImage.style.backgroundImage = image ? `url("${image}")` : "";
+    previewSocialImage.style.backgroundImage = image && !image.startsWith(mediaPrefix) ? `url("${image}")` : "";
     previewSocialImage.textContent = image ? "" : "Social image";
   }
 }
@@ -598,9 +683,9 @@ function generatedMetadata(form) {
 }
 
 function plainTextFromHtml(html) {
-  const div = document.createElement("div");
+  const div = document.createElement("template");
   div.innerHTML = html || "";
-  return div.textContent.replace(/\s+/g, " ").trim();
+  return div.content.textContent.replace(/\s+/g, " ").trim();
 }
 
 function fillEditor(form, editor, post) {
@@ -611,7 +696,7 @@ function fillEditor(form, editor, post) {
   form.tags.value = post.tags.map((item) => item.name).join(", ");
   form.gallery.value = JSON.stringify(post.gallery || [], null, 2);
   form.attachments.value = JSON.stringify(post.attachments || [], null, 2);
-  if (post.publish_at || post.published_at) form.published_at.value = new Date(post.publish_at || post.published_at).toISOString().slice(0, 16);
+  if (post.publish_at || post.published_at) form.published_at.value = post.publish_at || post.published_at;
   if (form.slug_override) form.slug_override.value = post.slug || "";
   if (form.canonical_override) form.canonical_override.value = post.canonical_url || "";
   if (form.seo_title_override) form.seo_title_override.value = post.seo_title || "";
@@ -620,12 +705,18 @@ function fillEditor(form, editor, post) {
   if (form.social_description_override) form.social_description_override.value = post.social_description || "";
   if (form.scheduled_publish_at) form.scheduled_publish_at.value = post.scheduled_for ? new Date(post.scheduled_for).toISOString().slice(0, 16) : "";
   document.querySelector("[data-current-post-status]").textContent = statusLabel(post);
-  editor.innerHTML = sanitizeRichText(post.body_html || "");
+  editor.innerHTML = editorMediaHtml(sanitizeRichText(post.body_html || ""));
   renderAssetPreviews(form);
 }
 
 function collectPostPayload(form, editor) {
-  const bodyHtml = sanitizeRichText(editor.innerHTML.trim());
+  const copy = document.createElement("template");
+  copy.innerHTML = editor.innerHTML;
+  copy.content.querySelectorAll("[data-stored-url]").forEach(node => {
+    node.src = node.dataset.storedUrl;
+    node.removeAttribute("data-stored-url");
+  });
+  const bodyHtml = sanitizeRichText(copy.innerHTML.trim());
   const generated = generatedMetadata(form);
   const scheduledAt = form.scheduled_publish_at?.value || "";
   const status = scheduledAt ? "scheduled" : form.status.value;
@@ -642,13 +733,14 @@ function collectPostPayload(form, editor) {
   form.og_image_url.value = form.featured_image_url.value || form.social_image_url.value || "";
   return {
     title: form.title.value.trim(),
+    city: form.city.value.trim() || null,
     slug: generated.slug,
     subtitle: form.subtitle.value.trim() || null,
     excerpt: form.excerpt.value.trim() || null,
     body_html: bodyHtml,
     author: "Joseph Huckabee",
     status,
-    published_at: status === "draft" ? null : form.published_at.value || null,
+    published_at: form.published_at.value || null,
     publish_at: status === "draft" ? null : scheduledAt || form.published_at.value || null,
     scheduled_for: status === "scheduled" ? scheduledAt : null,
     featured_image_url: form.featured_image_url.value.trim() || null,
@@ -662,21 +754,20 @@ function collectPostPayload(form, editor) {
     meta_description: form.meta_description.value.trim() || null,
     attachments: parseJsonField(form.attachments.value, []),
     gallery: parseJsonField(form.gallery.value, []),
-    related_post_ids: [],
     reading_time_minutes: estimateReadTime(bodyHtml)
   };
 }
 
 async function syncTaxonomy(postId, categories, tags) {
-  await supabase.from("post_categories").delete().eq("post_id", postId);
-  await supabase.from("post_tags").delete().eq("post_id", postId);
-  if (categories.length) {
-    const records = await upsertTerms("categories", categories);
-    await supabase.from("post_categories").insert(records.map((item) => ({ post_id: postId, category_id: item.id })));
-  }
-  if (tags.length) {
-    const records = await upsertTerms("tags", tags);
-    await supabase.from("post_tags").insert(records.map((item) => ({ post_id: postId, tag_id: item.id })));
+  for (const [table, terms, key] of [["categories", categories, "category_id"], ["tags", tags, "tag_id"]]) {
+    const records = terms.length ? await upsertTerms(table, terms) : [];
+    const join = "post_" + table;
+    const { error } = await supabase.from(join).delete().eq("post_id", postId);
+    if (error) throw error;
+    if (records.length) {
+      const result = await supabase.from(join).insert(records.map(item => ({ post_id: postId, [key]: item.id })));
+      if (result.error) throw result.error;
+    }
   }
 }
 
@@ -684,8 +775,9 @@ async function upsertTerms(table, names) {
   const rows = names.map((name) => ({ name, slug: slugify(name) }));
   const { error } = await supabase.from(table).upsert(rows, { onConflict: "slug" });
   if (error) throw error;
-  const { data } = await supabase.from(table).select("*").in("slug", rows.map((row) => row.slug));
-  return data || [];
+  const result = await supabase.from(table).select("*").in("slug", rows.map((row) => row.slug));
+  if (result.error) throw result.error;
+  return result.data || [];
 }
 
 function fieldList(value) {
@@ -694,6 +786,7 @@ function fieldList(value) {
 
 function statusLabel(post) {
   if (!post) return "Draft";
+  if (post.status === "archived") return "Archived";
   if (post.status === "scheduled") return `Scheduled for ${new Date(post.publish_at || post.scheduled_for).toLocaleString()}`;
   if (post.status === "published") return `Published ${post.publish_at || post.published_at ? new Date(post.publish_at || post.published_at).toLocaleString() : ""}`;
   return "Draft";
@@ -745,7 +838,7 @@ function setupEditorAssets(form, markDirty) {
         continue;
       }
       if (file.type === "application/pdf") attachments.push({ url: data.url, name: file.name });
-      else gallery.push({ url: data.url, caption: "" });
+      else gallery.push({ url: data.url, type: data.mime_type, name: file.name, caption: "" });
     }
     form.gallery.value = JSON.stringify(gallery);
     form.attachments.value = JSON.stringify(attachments);
@@ -754,18 +847,44 @@ function setupEditorAssets(form, markDirty) {
   });
 }
 
+// Signed URLs are only for display. Save stable storage references in post HTML.
+const mediaPrefix = cmsConfig.supabaseUrl.replace(/\/$/, "") + "/storage/v1/object/public/media/";
+
+function editorMediaHtml(html) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  template.content.querySelectorAll("img, video").forEach(node => {
+    const src = node.getAttribute("src");
+    if (!src?.startsWith(mediaPrefix)) return;
+    node.dataset.storedUrl = src;
+    node.removeAttribute("src");
+  });
+  return template.innerHTML;
+}
+
+async function previewPrivateMedia(root) {
+  const nodes = root.querySelectorAll("[data-stored-url]:not([src])");
+  await Promise.all([...nodes].map(async node => {
+    const url = node.dataset.storedUrl;
+    if (!url.startsWith(mediaPrefix)) return;
+    const { data } = await supabase.storage.from("media").createSignedUrl(url.slice(mediaPrefix.length), 3600);
+    if (data) node.src = data.signedUrl;
+  }));
+}
+
 function renderAssetPreviews(form) {
   document.querySelectorAll("[data-asset-picker]").forEach((picker) => {
     const fieldName = picker.dataset.assetPicker;
     const url = form.elements[fieldName]?.value || "";
     const preview = picker.querySelector("[data-asset-preview]");
     if (!preview) return;
-    preview.innerHTML = url ? `<img src="${escapeHtml(url)}" alt="">` : `<span>No image selected</span>`;
+    preview.innerHTML = url ? editorMediaHtml(`<img src="${escapeHtml(url)}" alt="">`) : `<span>No image selected</span>`;
   });
+  previewPrivateMedia(form);
   const galleryList = document.querySelector("[data-gallery-list]");
   if (galleryList) {
     const items = [
-      ...parseJsonField(form.gallery.value, []).map((item) => item.caption || "Gallery image"),
+      ...parseJsonField(form.gallery.value, []).map((item) => item.caption || item.name || "Gallery image"),
       ...parseJsonField(form.attachments.value, []).map((item) => item.name || "PDF")
     ];
     galleryList.innerHTML = items.length ? items.map((item) => `<span>${escapeHtml(item)}</span>`).join("") : `<span>No media yet</span>`;
@@ -839,10 +958,10 @@ async function initMedia() {
 }
 
 async function validFile(file) {
-  const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml", "application/pdf"];
-  const maxSize = 10 * 1024 * 1024;
+  const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml", "application/pdf", "video/mp4", "video/webm", "video/quicktime"];
+  const maxSize = (file.type === "application/pdf" || ["image/svg+xml", "image/gif"].includes(file.type) ? 10 : 50) * 1024 * 1024;
   if (!allowed.includes(file.type) || file.size > maxSize) {
-    alert(`${file.name} is not an allowed file or is over 10MB.`);
+    alert(`${file.name} is not an allowed file or exceeds the file size limit.`);
     return false;
   }
   if (file.type === "image/svg+xml") {
@@ -857,7 +976,15 @@ async function validFile(file) {
 
 async function uploadMediaFile(file, folderValue = "") {
   if (!await validFile(file)) return { error: new Error(`${file.name} is not allowed.`) };
-  const optimized = file.type.startsWith("image/") && file.type !== "image/svg+xml" ? await optimizeImage(file) : file;
+  let optimized = file;
+  if (file.type.startsWith("image/") && file.type !== "image/svg+xml") {
+    try {
+      optimized = await optimizeImage(file);
+    } catch {
+      return { error: new Error("Could not read this image. Choose a JPEG, PNG, WebP or GIF.") };
+    }
+  }
+  if (optimized.size > 10 * 1024 * 1024 && !optimized.type.startsWith("video/")) return { error: new Error("Choose a smaller file (10 MB after compression).") };
   const folderName = slugify(folderValue || new Date().toISOString().slice(0, 10));
   const path = `${folderName}/${crypto.randomUUID()}-${safeFileName(optimized.name)}`;
   const { error: uploadError } = await supabase.storage.from("media").upload(path, optimized, { upsert: false, contentType: optimized.type });
@@ -870,21 +997,24 @@ async function uploadMediaFile(file, folderValue = "") {
     name: optimized.name,
     mime_type: optimized.type,
     size_bytes: optimized.size,
-    is_public: true,
+    is_public: false,
     folder: folderName
   };
   const { error: rowError } = await supabase.from("media").insert(row);
-  if (rowError) return { error: rowError };
+  if (rowError) {
+    await supabase.storage.from("media").remove([path]);
+    return { error: rowError };
+  }
   return { data: row };
 }
 
-function setupEditorImageUploads(editor, markDirty) {
+function setupEditorMediaUploads(editor, markDirty) {
   const drop = document.querySelector("[data-editor-upload-drop]");
-  const input = document.querySelector("[data-editor-image-input]");
+  const input = document.querySelector("[data-editor-media-input]");
   const progress = document.querySelector("[data-editor-upload-progress]");
   const message = document.querySelector("[data-editor-upload-message]");
   if (!drop || !input) return;
-  input.addEventListener("change", () => uploadAndInsertImages(input.files));
+  input.addEventListener("change", () => uploadAndInsertMedia(input.files));
   ["dragenter", "dragover"].forEach((type) => drop.addEventListener(type, (event) => {
     event.preventDefault();
     drop.classList.add("dragging");
@@ -893,27 +1023,32 @@ function setupEditorImageUploads(editor, markDirty) {
     event.preventDefault();
     drop.classList.remove("dragging");
   }));
-  drop.addEventListener("drop", (event) => uploadAndInsertImages(event.dataTransfer.files));
+  drop.addEventListener("drop", (event) => uploadAndInsertMedia(event.dataTransfer.files));
 
-  async function uploadAndInsertImages(files) {
-    const images = [...files].filter((file) => file.type.startsWith("image/"));
-    if (!images.length) {
-      setMessage("Drop image files only.", message);
+  async function uploadAndInsertMedia(files) {
+    const media = [...files].filter(file => /^(image|video)\//.test(file.type));
+    if (!media.length) {
+      setMessage("Choose photos or videos.", message);
       return;
     }
     progress.hidden = false;
-    setMessage("Uploading images...", message);
-    for (let index = 0; index < images.length; index += 1) {
-      const { data, error } = await uploadMediaFile(images[index], "post-images");
+    setMessage("Uploading media…", message);
+    for (let index = 0; index < media.length; index += 1) {
+      const { data, error } = await uploadMediaFile(media[index], "post-media");
       if (error) {
         setMessage(`Upload failed: ${error.message}`, message);
         progress.hidden = true;
         return;
       }
-      insertHtmlAtCursor(`<figure><img src="${escapeHtml(data.url)}" alt="" loading="lazy"><figcaption>Caption</figcaption></figure>`, editor);
-      progress.value = Math.round(((index + 1) / images.length) * 100);
+      const tag = data.mime_type.startsWith("video/")
+        ? `<video src="${escapeHtml(data.url)}" controls playsinline preload="metadata"></video>`
+        : `<img src="${escapeHtml(data.url)}" alt="" loading="lazy">`;
+      insertHtmlAtCursor(editorMediaHtml(`<figure>${tag}<figcaption>Caption</figcaption></figure><p><br></p>`), editor);
+      previewPrivateMedia(editor);
+      markDirty();
+      progress.value = Math.round(((index + 1) / media.length) * 100);
     }
-    setMessage("Images uploaded and inserted.", message);
+    setMessage("Media added to the story.", message);
     progress.hidden = true;
     input.value = "";
     markDirty();
@@ -929,7 +1064,9 @@ async function optimizeImage(file) {
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.86));
+  if (!blob) throw new Error("Image conversion failed");
   const optimized = new File([blob], `${safeFileName(file.name).replace(/\.[^.]+$/, "")}.webp`, { type: "image/webp" });
   optimized.responsiveVariants = [480, 960, 1440].filter((width) => width <= canvas.width).map((width) => ({ width, format: "webp" }));
   return optimized;
@@ -954,12 +1091,12 @@ function renderMedia(grid, media, query, type) {
   const needle = query.trim().toLowerCase();
   const visible = media.filter((item) => {
     const matchesText = !needle || [item.name, item.path, item.mime_type, item.folder].join(" ").toLowerCase().includes(needle);
-    const matchesType = !type || (type === "image" ? item.mime_type.startsWith("image/") : item.mime_type === "application/pdf");
+    const matchesType = !type || (type === "pdf" ? item.mime_type === "application/pdf" : item.mime_type.startsWith(type + "/"));
     return matchesText && matchesType;
   });
   grid.innerHTML = visible.map((item) => `
     <article class="media-card">
-      ${item.mime_type === "application/pdf" ? `<iframe src="${escapeHtml(item.display_url)}" title="${escapeHtml(item.name)}"></iframe>` : `<img src="${escapeHtml(item.display_url)}" alt="${escapeHtml(item.alt_text || "")}" loading="lazy">`}
+      ${item.mime_type.startsWith("video/") ? `<video src="${escapeHtml(item.display_url)}" controls playsinline preload="metadata"></video>` : item.mime_type === "application/pdf" ? `<iframe src="${escapeHtml(item.display_url)}" title="${escapeHtml(item.name)}"></iframe>` : `<img src="${escapeHtml(item.display_url)}" alt="${escapeHtml(item.alt_text || "")}" loading="lazy">`}
       <strong>${escapeHtml(item.name)}</strong>
       <span>${escapeHtml(item.folder || "Unfiled")} / ${Math.round((item.size_bytes || 0) / 1024)} KB</span>
       <div class="admin-actions">
@@ -1055,7 +1192,7 @@ async function initTerms(tableName) {
     `).join("") || `<p class="admin-message">No ${tableName} yet.</p>`;
     list.querySelectorAll("[data-edit-term]").forEach((button) => button.addEventListener("click", () => {
       const term = data.find((item) => item.id === button.dataset.editTerm);
-      form.id.value = term.id;
+      form.elements.id.value = term.id;
       form.name.value = term.name || "";
       form.slug.value = term.slug || "";
       if (form.description) form.description.value = term.description || "";
@@ -1068,13 +1205,13 @@ async function initTerms(tableName) {
     }));
   };
   form.name.addEventListener("input", () => {
-    if (!form.slug.value || !form.id.value) form.slug.value = slugify(form.name.value);
+    if (!form.slug.value || !form.elements.id.value) form.slug.value = slugify(form.name.value);
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const payload = { name: form.name.value.trim(), slug: slugify(form.slug.value || form.name.value) };
     if (form.description) payload.description = form.description.value.trim() || null;
-    const request = form.id.value ? supabase.from(tableName).update(payload).eq("id", form.id.value) : supabase.from(tableName).insert(payload);
+    const request = form.elements.id.value ? supabase.from(tableName).update(payload).eq("id", form.elements.id.value) : supabase.from(tableName).insert(payload);
     const { error } = await request;
     setMessage(error ? error.message : "Saved.", message);
     if (!error) form.reset();
@@ -1097,11 +1234,19 @@ function routeFields() {
 async function initSimpleManager(tableName, fields) {
   const form = document.querySelector("[data-simple-form]");
   const list = document.querySelector("[data-simple-list]");
-  const message = document.querySelector("[data-simple-message]");
+
   form.innerHTML = `<input type="hidden" name="id">${fields.map(fieldTemplate).join("")}<button class="button" type="submit">Save</button><p class="admin-message" data-simple-message></p>`;
+  const message = form.querySelector("[data-simple-message]");
+  if (tableName === "field_notes") {
+    form.elements.body.maxLength = 500;
+    form.elements.title.maxLength = 120;
+    form.elements.is_public.options[0].text = "Private";
+    form.elements.is_public.options[1].text = "Public";
+    form.insertAdjacentHTML("beforeend", '<button type="reset" class="button secondary">New note</button>');
+  }
   const render = async () => {
     list.innerHTML = `<p class="admin-message">Loading records...</p>`;
-    const { data, error } = await supabase.from(tableName).select("*").order("sort_order", { ascending: true });
+    const { data, error } = await supabase.from(tableName).select("*").order(tableName === "field_notes" ? "created_at" : "sort_order", { ascending: tableName !== "field_notes" });
     if (error) return list.innerHTML = `<p class="admin-message">${escapeHtml(error.message)}</p>`;
     list.innerHTML = (data || []).map((row) => managerRow(row, fields)).join("") || `<p class="admin-message">No records yet.</p>`;
     list.querySelectorAll("[data-edit-row]").forEach((button) => button.addEventListener("click", () => fillSimpleForm(form, data.find((row) => row.id === button.dataset.editRow))));
@@ -1115,12 +1260,13 @@ async function initSimpleManager(tableName, fields) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const payload = Object.fromEntries(fields.map((field) => [field.name, readField(form, field)]));
-    const request = form.id.value ? supabase.from(tableName).update(payload).eq("id", form.id.value) : supabase.from(tableName).insert(payload);
+    const request = form.elements.id.value ? supabase.from(tableName).update(payload).eq("id", form.elements.id.value) : supabase.from(tableName).insert(payload);
     const { error } = await request;
     setMessage(error ? error.message : "Saved.", form.querySelector("[data-simple-message]"));
     if (!error) form.reset();
     await render();
   });
+  form.addEventListener("reset", () => { form.elements.id.value = ""; });
   await render();
 }
 
@@ -1133,7 +1279,7 @@ function fieldTemplate(field) {
 
 function managerRow(row, fields) {
   const title = row.title || row.location_name || row.name || row.slug || row.id;
-  const meta = fields.map((field) => row[field.name]).filter(Boolean).slice(1, 4).join(" / ");
+  const meta = row.kind ? [row.kind, row.city, row.is_public ? "Public" : "Private"].filter(Boolean).join(" / ") : fields.map((field) => row[field.name]).filter(Boolean).slice(1, 4).join(" / ");
   return `<article class="admin-row"><div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(meta)}</span></div><div class="admin-actions"><button type="button" data-edit-row="${row.id}">Edit</button><button type="button" data-delete-row="${row.id}">Delete</button></div></article>`;
 }
 
@@ -1220,12 +1366,15 @@ async function initCheckins() {
 
   document.querySelector("[data-new-checkin]")?.addEventListener("click", () => {
     form.reset();
+    form.elements.id.value = "";
+    form.latitude.value = form.longitude.value = "";
     form.visited_at.value = new Date().toISOString().slice(0, 10);
-    form.is_public.value = "true";
+    form.is_public.value = "false";
     form.sort_order.value = "0";
     form.cover_image_url.value = "";
     form.photos.value = "[]";
     form.related_post_slug.value = "";
+    setMessage("Drop a pin or use your current location.", mapMessage);
     if (marker) marker.remove();
     marker = null;
     renderCheckinCover();
@@ -1250,17 +1399,20 @@ async function initCheckins() {
       is_public: form.is_public.value === "true",
       sort_order: Number(form.sort_order.value || 0)
     };
-    const { error } = await saveCheckinRecord(payload, form.id.value);
+    const { error } = await saveCheckinRecord(payload, form.elements.id.value);
     setMessage(error ? error.message : "Check-in saved.", message);
-    if (!error) await render();
+    if (!error) {
+      await safeRefreshMediaFlags();
+      document.querySelector("[data-new-checkin]").click();
+      await render();
+    }
   });
 
   function setCheckinCoordinates(lat, lng) {
     form.latitude.value = lat.toFixed(6);
     form.longitude.value = lng.toFixed(6);
     if (marker) marker.setLatLng([lat, lng]);
-    else marker = L.marker([lat, lng], { draggable: true }).addTo(map);
-    marker.on("dragend", () => {
+    else marker = L.marker([lat, lng], { draggable: true }).addTo(map).on("dragend", () => {
       const point = marker.getLatLng();
       form.latitude.value = point.lat.toFixed(6);
       form.longitude.value = point.lng.toFixed(6);
@@ -1273,6 +1425,8 @@ async function initCheckins() {
     coverPreview.innerHTML = photos.length
       ? photos.map((photo) => `<img src="${escapeHtml(photo.url || photo)}" alt="">`).join("")
       : form.cover_image_url.value ? `<img src="${escapeHtml(form.cover_image_url.value)}" alt="">` : `<span>No photos selected</span>`;
+    coverPreview.innerHTML = editorMediaHtml(coverPreview.innerHTML);
+    previewPrivateMedia(coverPreview);
   }
 
   async function render() {
@@ -1305,7 +1459,11 @@ async function initCheckins() {
       if (!confirm("Delete this check-in?")) return;
       const { error } = await checkInsFrom().delete().eq("id", button.dataset.deleteCheckin);
       setMessage(error ? error.message : "Check-in deleted.", message);
-      if (!error) await render();
+      if (!error) {
+        await safeRefreshMediaFlags();
+        document.querySelector("[data-new-checkin]").click();
+        await render();
+      }
     }));
   }
 
@@ -1370,21 +1528,4 @@ async function safeRefreshMediaFlags() {
   } catch {
     /* The migration may not be applied yet in local projects. */
   }
-}
-
-function sanitizeRichText(html) {
-  return DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: [
-      "a", "b", "blockquote", "br", "caption", "code", "div", "em", "figcaption", "figure", "h2", "h3", "h4",
-      "hr", "i", "iframe", "img", "li", "ol", "p", "pre", "span", "strong", "table", "tbody", "td", "th",
-      "thead", "tr", "u", "ul", "input"
-    ],
-    ALLOWED_ATTR: [
-      "allow", "allowfullscreen", "alt", "checked", "class", "colspan", "datetime", "download", "height",
-      "href", "loading", "rel", "rowspan", "src", "target", "title", "type", "width"
-    ],
-    ADD_TAGS: ["iframe"],
-    ADD_ATTR: ["allowfullscreen"],
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|\/)/i
-  });
 }

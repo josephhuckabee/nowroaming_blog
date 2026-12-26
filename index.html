@@ -9,30 +9,12 @@ description: Now Roaming is a dark tropical travel blog about movement, experien
     <p class="eyebrow">Travel Journal / Inner Compass</p>
     <h1>Now Roaming</h1>
     <p class="tagline">It's good to be lost.</p>
-    <p class="hero-copy">A record of movement, grit, wonder, and the quiet work of becoming clear. Follow the routes, rituals, meals, storms, strangers, and thresholds that shape a life in motion.
-
-
-
-      I have no idea what im doing, but im going to do it anyway. This is a travel blog about the path, the practice of roaming, and the inner work that makes it all feel like more than just a vacation.
-    </p>
+    <p class="hero-copy">I have no idea what I’m doing, but I’m going to do it anyway. These are my travel stories, the paths I’ve taken and the things I’ve learned along the way.</p>
     <div class="hero-actions">
-      <a class="button" href="#journal">Read the Journal</a>
-      <a class="button secondary" href="#routes">Trace the Path</a>
+      <a class="button" href="/blog/">Read the Journal</a>
+      <a class="button secondary" href="/map/">Trace the Path</a>
     </div>
-    <div class="hero-stats" aria-label="Travel highlights">
-      <div class="stat">
-        <strong data-home-post-count>0</strong>
-        <span>Open routes</span>
-      </div>
-      <div class="stat">
-        <strong>42</strong>
-        <span>Field notes</span>
-      </div>
-      <div class="stat">
-        <strong>01</strong>
-        <span>Inner path</span>
-      </div>
-    </div>
+
   </div>
 </section>
 
@@ -50,60 +32,17 @@ description: Now Roaming is a dark tropical travel blog about movement, experien
     </div>
   </section>
 
-  <section class="routes" id="routes">
+  <section id="routes" class="routes">
     <div class="section-inner">
-      <div class="section-heading">
-        <p class="eyebrow">Route Theory</p>
-        <h2>Routes as a photo feed</h2>
-        <p>Geo-tagged moments from the path: city arrivals, meals, money notes, field observations, and the images that anchor each stop.</p>
-      </div>
-
-      <div class="route-feed" aria-label="Geo-tagged route photo feed">
-        {% for route in routes %}
-          <article class="route-card">
-            {% if route.postUrl %}
-              <a class="route-image-link" href="{{ route.postUrl }}" aria-label="Read route post for {{ route.location }}">
-                <img src="{{ route.image }}" alt="{{ route.alt }}" loading="lazy">
-              </a>
-            {% else %}
-              <img src="{{ route.image }}" alt="{{ route.alt }}" loading="lazy">
-            {% endif %}
-            <div class="route-content">
-              <div class="route-topline">
-                <span>{{ route.location }}</span>
-                <time datetime="{{ route.date }}">{{ route.date }}</time>
-              </div>
-              <div class="route-geotag">
-                <span aria-hidden="true">+</span>
-                <span>{{ route.geotag }}</span>
-              </div>
-              <div class="category-tags" aria-label="Route category">
-                <span>{{ route.category }}</span>
-              </div>
-              <p>{{ route.caption }}</p>
-            </div>
-          </article>
-        {% endfor %}
-      </div>
+      <div class="section-heading"><h2>Routes</h2><a class="button secondary" href="/map/">Explore the map →</a></div>
+      {% include "route-map.njk" %}
     </div>
   </section>
 
   <section id="notes">
     <div class="section-inner">
-      <div class="section-heading">
-        <h2>Field notes for the path</h2>
-        <p>Short observations from the edge of movement: the practices, objects, and decisions that make roaming feel grounded.</p>
-      </div>
-
-      <div class="notes-grid">
-        {% for note in fieldNotes %}
-          <article class="field-note">
-            <span class="number">{{ note.number }}</span>
-            <h3>{{ note.title }}</h3>
-            <p>{{ note.text }}</p>
-          </article>
-        {% endfor %}
-      </div>
+      <div class="section-heading"><h2>Field Notes</h2><a class="button secondary" href="/field-notes/">All notes →</a></div>
+      <div class="notes-grid" data-notes data-limit="3"></div>
     </div>
   </section>
 
@@ -117,20 +56,11 @@ description: Now Roaming is a dark tropical travel blog about movement, experien
 
   <section id="subscribe">
     <div class="section-inner">
-      <div class="newsletter">
-        <div>
-          <p class="eyebrow">Dispatches</p>
-          <h2>Get the next route</h2>
-          <p>Monthly notes from the road: essays, itineraries, hard-won travel lessons, and the inner weather behind the outer miles.</p>
-        </div>
-        <form class="signup" aria-label="Subscribe to Now Roaming updates">
-          <label class="sr-only" for="email">Email address</label>
-          <input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email" required>
-          <button type="submit">Join</button>
-        </form>
-      </div>
+      {% include "signup.njk" %}
     </div>
   </section>
 </main>
 
 <script type="module" src="/js/cms-public.js"></script>
+<script type="module" src="/js/notes.js"></script>
+<script type="module" src="/js/subscribe.js"></script>

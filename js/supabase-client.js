@@ -1,4 +1,3 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const config = window.NOW_ROAMING_CMS || {};
 
@@ -61,7 +60,7 @@ export function formatDate(value) {
     month: "long",
     day: "numeric",
     year: "numeric"
-  }).format(new Date(value));
+  }).format(new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + "T12:00:00" : value));
 }
 
 export function escapeHtml(value) {
@@ -74,10 +73,11 @@ export function escapeHtml(value) {
 }
 
 export function postUrl(post) {
-  return `/blog/${encodeURIComponent(post.slug)}`;
+  const slug = encodeURIComponent(post.slug);
+  return ["localhost", "127.0.0.1"].includes(location.hostname) ? `/blog/post/?slug=${slug}` : `/blog/${slug}`;
 }
 export const supabase = hasSupabaseConfig()
-  ? createClient(cmsConfig.supabaseUrl, cmsConfig.supabaseAnonKey, {
+  ? window.supabase.createClient(cmsConfig.supabaseUrl, cmsConfig.supabaseAnonKey, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,

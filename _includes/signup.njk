@@ -1,0 +1,13 @@
+<div class="newsletter">
+  <div>
+    <p class="eyebrow">Now Roaming by email</p>
+    {% if page.url == "/subscribe/" %}<h1>Letters from the road</h1>{% else %}<h2>Letters from the road</h2>{% endif %}
+    <p>Join my mailing list for new travel stories, field notes and routes.</p>
+  </div>
+  <form class="signup" method="post" aria-label="Subscribe to Now Roaming updates">
+    <label class="sr-only" for="email">Email address</label>
+    <input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email" maxlength="254" required>
+    <button type="submit" disabled>Subscribe</button>
+    <p role="status" aria-live="polite"></p>
+  </form>
+</div>

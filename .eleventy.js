@@ -3,6 +3,8 @@ module.exports = function (eleventyConfig) {
   eleventyConfig.addPassthroughCopy("images");
   eleventyConfig.addPassthroughCopy("js");
   eleventyConfig.addPassthroughCopy({
+    "node_modules/@supabase/supabase-js/dist/umd/supabase.js": "vendor/supabase.js",
+    "node_modules/dompurify/dist/purify.es.mjs": "vendor/purify.mjs",
     "node_modules/leaflet/dist": "vendor/leaflet"
   });
 

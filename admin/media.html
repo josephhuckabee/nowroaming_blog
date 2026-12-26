@@ -31,8 +31,8 @@ robots: noindex, nofollow
 
     <div class="admin-app" data-media-app hidden>
       <div class="media-drop" data-media-drop>
-        <input data-media-input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.gif,.svg,.pdf">
-        <p>Drop images or PDFs here, or choose files.</p>
+        <input data-media-input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.gif,.svg,.pdf,.mp4,.mov,.webm">
+        <p>Drop photos, videos or PDFs here, or choose files.</p>
         <progress data-upload-progress value="0" max="100" hidden></progress>
       </div>
       <div class="admin-toolbar">
@@ -41,6 +41,7 @@ robots: noindex, nofollow
         <select data-media-filter aria-label="Filter media type">
           <option value="">All media</option>
           <option value="image">Images</option>
+          <option value="video">Videos</option>
           <option value="pdf">PDFs</option>
         </select>
       </div>

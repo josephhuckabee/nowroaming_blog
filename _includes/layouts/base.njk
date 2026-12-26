@@ -27,6 +27,7 @@
   <meta name="twitter:image" content="{{ socialImage }}">
   <title>{{ pageTitle | trim }}</title>
   <link rel="stylesheet" href="/css/styles.css">
+  <script src="/vendor/supabase.js" defer></script>
   <script type="application/ld+json">
     {{ {
       "@context": "https://schema.org",
@@ -57,13 +58,16 @@
       <div class="nav-links" id="nav-links">
         <a href="/blog/">Journal</a>
         <a href="/map/">Routes</a>
-        <a href="/#notes">Field Notes</a>
-        <a href="/#subscribe">Subscribe</a>
+        <a href="/field-notes/">Field Notes</a>
+        <a href="/subscribe/">Subscribe</a>
+        <a href="/blog/#search" aria-label="Search journal" class="nav-search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>Search</span></a>
+        <a href="/admin/login/" data-login-link>Log in</a>
         <details class="admin-nav-menu" data-admin-nav hidden>
           <summary>Admin</summary>
           <div>
             <a href="/admin/">CMS Dashboard</a>
             <a href="/admin/posts/">Posts / Journal</a>
+            <a href="/admin/field-notes/">Field Notes</a>
             <a href="/admin/media/">Media</a>
             <a href="/admin/settings/">Settings</a>
             <a href="/admin/check-ins/">Check-ins / Routes</a>

@@ -10,14 +10,14 @@ eleventyExcludeFromCollections: true
     <div class="section-inner">
       <div class="section-heading">
         <div>
-          <p class="eyebrow">Journal</p>
-          <h1>Published Posts</h1>
+          <p class="eyebrow">Now Roaming</p>
+          <h1>Travel journal</h1>
         </div>
-        <p>Search the road notes by title, body, category, or tag.</p>
+        <p>Find stories by city, food, event or any word you remember.</p>
       </div>
 
       <div class="blog-controls">
-        <input data-public-search type="search" placeholder="Search posts" aria-label="Search posts">
+        <input id="search" data-public-search type="search" placeholder="Search cities, food, events…" aria-label="Search posts">
         <select data-public-category aria-label="Filter by category">
           <option value="">All categories</option>
         </select>
@@ -26,6 +26,7 @@ eleventyExcludeFromCollections: true
         </select>
       </div>
 
+      <p class="result-count" role="status" data-result-count></p>
       <div class="post-list cms-post-list" data-public-posts></div>
     </div>
   </section>

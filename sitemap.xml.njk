@@ -16,4 +16,7 @@ eleventyExcludeFromCollections: true
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
+  {% for path in ["/field-notes/", "/subscribe/", "/map/"] %}
+  <url><loc>{{ path | absoluteUrl(site.url) }}</loc></url>
+  {% endfor %}
 </urlset>

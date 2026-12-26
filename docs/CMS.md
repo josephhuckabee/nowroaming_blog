@@ -4,6 +4,19 @@ Now Roaming is still an Eleventy site, but new blog content is managed entirely 
 
 Legacy Markdown posts can stay in `posts/`. All new posts should be created in the CMS and saved to Supabase.
 
+## Journal update
+
+Use the `nowroaming_blog` repository for the Eleventy site. The separate `nowroaming` repository is the trip planner.
+
+After the June migrations, apply `supabase/migrations/20260628_checkins_photos_check_ins.sql` if it has not run yet, then apply `supabase/migrations/20261226_journal.sql` once. The second migration preserves the original homepage notes, adds a city field and archive status, and enables subscriptions and video storage. Install the locked dependencies with `npm ci` before building. The build includes local copies of Supabase JS, DOMPurify and Leaflet.
+
+- On Posts, Archive removes a post from the journal. Restore draft keeps it private until you publish again. Deletion is permanent.
+- Add a city and comma-separated tags such as food, markets or concerts. Search also covers the story, captions, categories and linked public check-ins.
+- Under Posts, open **Import a folder of drafts** and select `docs/seoul` to load the four stories and 35 photos. The import skips existing slugs. Review the drafts before publishing. Eleventy excludes the import folder from the site.
+- Manage Hot Tips, Hot Takes and Warnings at `/admin/field-notes/`. Notes start private. The public collection is at `/field-notes/`.
+- `/subscribe/` and the home page use the same signup form. The database stores one normalized email per subscriber. Only admins can read or remove addresses. Email delivery requires a separate mailing service.
+- Map entries start private. Use current location, choose a point or search for a place, then save the check-in. Choosing Public reveals its exact coordinates. The public map joins stops by date and uses sort order for ties. Lines show the sequence of visits.
+
 ## Routes
 
 - `/admin/login/` - private CMS login
@@ -103,7 +116,7 @@ Allowed file types:
 - SVG, with browser-side unsafe markup checks
 - PDF
 
-Max file size is 10MB. Admins can upload and delete. The bucket is private; public pages request signed URLs only for media rows marked `is_public = true`.
+- MP4, WebM and MOV video\n\nThe editor accepts video files up to 50 MB. Images and PDFs are limited to 10 MB after image optimization. Browser playback depends on the codec. Admins can upload and delete. The bucket is private; public pages request signed URLs only for media rows marked `is_public = true`.
 
 ## RLS Policies
 
@@ -157,7 +170,7 @@ If the `public.users` row does not exist yet, sign in once from `/admin/login/`,
 9. Click `Publish` to publish.
 10. Published posts appear on `/blog/` and `/blog/your-slug`.
 
-Use `Unpublish` to return a post to draft status. Use `Delete` to remove it.
+Use Archive, then Restore draft to return a post to draft status. Use `Delete` to remove it.
 
 ## Upload Media
 
@@ -225,8 +238,8 @@ Eleventy does not apply Vercel rewrites locally, so edit links use `/admin/posts
 
 `vercel.json` adds:
 
-- `/blog/:slug` rewrite to `/blog/post.html`
-- `/admin/posts/:id/edit` rewrite to `/admin/posts/edit.html`
+- `/blog/:slug` rewrite to `/blog/post/?slug=:slug`
+- `/admin/posts/:id/edit` rewrite to `/admin/posts/edit/?id=:id`
 - `X-Robots-Tag: noindex, nofollow` for admin routes
 - CSP, referrer, permissions, and content-type headers
 

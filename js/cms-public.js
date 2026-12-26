@@ -1,30 +1,22 @@
-import DOMPurify from "https://esm.sh/dompurify@3.2.6";
-import { cmsConfig, escapeHtml, formatDate, hasSupabaseConfig, postUrl, supabase } from "./supabase-client.js";
+import { sanitizeRichText } from "./rich-text.js";
+import { storyMatches } from "./search.js";
+import { escapeHtml, formatDate, hasSupabaseConfig, postUrl, supabase } from "./supabase-client.js";
 
 const listEl = document.querySelector("[data-public-posts]");
 const detailEl = document.querySelector("[data-post-detail]");
 const mapEl = document.querySelector("[data-world-map]");
 const homeJournalEl = document.querySelector("[data-home-journal]");
-const homePostCountEl = document.querySelector("[data-home-post-count]");
 let leaflet;
 
 if (!hasSupabaseConfig()) {
-  showConfigMessage();
-} else if (homeJournalEl) {
-  initHomeJournal();
-} else if (listEl) {
-  initPublicList();
-} else if (detailEl) {
-  initPostDetail();
-} else if (mapEl) {
-  initMap();
-}
-
-function showConfigMessage() {
-  const target = homeJournalEl || listEl || detailEl || mapEl;
-  if (target) {
-    target.innerHTML = `<p class="admin-message">Journal posts are temporarily unavailable.</p>`;
+  for (const target of [homeJournalEl, listEl, detailEl, mapEl]) {
+    if (target) target.innerHTML = '<p class="admin-message">The journal is temporarily unavailable.</p>';
   }
+} else {
+  if (homeJournalEl) initHomeJournal();
+  if (listEl) initPublicList();
+  if (detailEl) initPostDetail();
+  if (mapEl) initMap();
 }
 
 function publishedPostsQuery() {
@@ -52,8 +44,7 @@ async function initHomeJournal() {
     homeJournalEl.innerHTML = `<p class="admin-message">The journal is temporarily unavailable.</p>`;
     return;
   }
-  const posts = await withSignedMedia((data || []).map(normalizePost));
-  if (homePostCountEl) homePostCountEl.textContent = String(posts.length);
+  const posts = await withSignedMedia((data || []).slice(0, 4).map(normalizePost));
   renderHomeJournal(posts);
 }
 
@@ -86,7 +77,7 @@ async function initPublicList() {
   const searchInput = document.querySelector("[data-public-search]");
   const categorySelect = document.querySelector("[data-public-category]");
   const tagSelect = document.querySelector("[data-public-tag]");
-  const { data, error } = await publishedPostsQuery();
+  const [{ data, error }, stops] = await Promise.all([publishedPostsQuery(), selectCheckIns()]);
 
   if (error) {
     listEl.innerHTML = `<p class="admin-message">The journal is temporarily unavailable.</p>`;
@@ -94,7 +85,12 @@ async function initPublicList() {
   }
 
   const posts = await withSignedMedia((data || []).map(normalizePost));
+  for (const post of posts) {
+    post.places = (stops.data || []).filter(stop => stop.related_post_slug === post.slug).map(stop => stop.location_name);
+  }
   hydrateFilters(posts, categorySelect, tagSelect);
+  searchInput.value = new URLSearchParams(location.search).get("q") || "";
+  if (location.hash === "#search") searchInput.focus();
   const render = () => renderList(posts, searchInput.value, categorySelect.value, tagSelect.value);
   [searchInput, categorySelect, tagSelect].forEach((control) => control.addEventListener("input", render));
   render();
@@ -112,18 +108,18 @@ function hydrateFilters(posts, categorySelect, tagSelect) {
 }
 
 function renderList(posts, query, categorySlug, tagSlug) {
-  const needle = query.trim().toLowerCase();
+
   const filtered = posts.filter((post) => {
-    const searchable = [post.title, post.subtitle, post.excerpt, post.body_html, ...(post.categories || []).map((x) => x.name), ...(post.tags || []).map((x) => x.name)].join(" ").toLowerCase();
-    const matchesQuery = !needle || searchable.includes(needle);
+    const matchesQuery = storyMatches(query, post);
     const matchesCategory = !categorySlug || (post.categories || []).some((category) => category.slug === categorySlug);
     const matchesTag = !tagSlug || (post.tags || []).some((tag) => tag.slug === tagSlug);
     return matchesQuery && matchesCategory && matchesTag;
   });
 
+  document.querySelector("[data-result-count]").textContent = `${filtered.length} ${filtered.length === 1 ? "story" : "stories"}`;
   listEl.innerHTML = filtered.length
     ? filtered.map(cardTemplate).join("")
-    : `<p class="admin-message">No published journal posts found.</p>`;
+    : `<p class="admin-message">No stories found. Try another city or remove a filter.</p>`;
 }
 
 function cardTemplate(post) {
@@ -136,6 +132,7 @@ function cardTemplate(post) {
           <span>${formatDate(post.published_at || post.created_at)}</span>
           <span>${post.reading_time_minutes || 1} min read</span>
         </div>
+        ${post.city ? `<p class="post-city">${escapeHtml(post.city)}</p>` : ""}
         ${categoryTags(post)}
         <h3>${escapeHtml(post.title)}</h3>
         <p>${escapeHtml(post.excerpt || post.subtitle || "")}</p>
@@ -169,9 +166,9 @@ async function initPostDetail() {
   setMeta("twitter:description", post.social_description || post.seo_description || post.meta_description || post.excerpt || "");
   setMeta("twitter:image", post.social_image_url || post.og_image_url || post.featured_image_url || "");
 
-  const mediaMap = await signedPublishedMediaMap(post);
+  const mediaMap = await signedPublishedMediaMap(post, Boolean(previewId));
   const postWithMedia = applySignedMedia(post, mediaMap);
-  const related = await fetchRelated(postWithMedia);
+  const related = await withSignedMedia(await fetchRelated(postWithMedia));
   detailEl.innerHTML = detailTemplate(postWithMedia, related);
 }
 
@@ -195,7 +192,13 @@ function detailTemplate(post, related) {
   const categories = (post.categories || []).map((category) => `<span>${escapeHtml(category.name)}</span>`).join("");
   const tags = (post.tags || []).map((tag) => `<span>${escapeHtml(tag.name)}</span>`).join("");
   const attachments = (post.attachments || []).map((file) => `<a class="button secondary" href="${escapeHtml(file.url)}" download>${escapeHtml(file.name || "Download")}</a>`).join("");
-  const gallery = (post.gallery || []).length ? `<div class="image-gallery">${post.gallery.map((item) => `<figure><img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.alt || "")}" loading="lazy"><figcaption>${escapeHtml(item.caption || "")}</figcaption></figure>`).join("")}</div>` : "";
+  const gallery = (post.gallery || []).map(item => {
+    const url = escapeHtml(item.url);
+    const media = item.type?.startsWith("video/") || /\.(mov|webm|mp4)(\?|$)/i.test(item.url)
+      ? `<video controls playsinline preload="metadata" src="${url}"></video>`
+      : `<img src="${url}" alt="${escapeHtml(item.alt || "")}" loading="lazy">`;
+    return `<figure>${media}<figcaption>${escapeHtml(item.caption || "")}</figcaption></figure>`;
+  }).join("");
   const relatedHtml = related.length ? `
     <section class="related-posts">
       <h2>Related posts</h2>
@@ -204,7 +207,7 @@ function detailTemplate(post, related) {
   ` : "";
   return `
     <header class="post-hero">
-      <p class="eyebrow">${escapeHtml(post.author || "Journal")}</p>
+      <p class="eyebrow">${escapeHtml(post.city || post.author || "Journal")}</p>
       <h1>${escapeHtml(post.title)}</h1>
       ${categories || tags ? `<div class="category-tags">${categories}${tags}</div>` : ""}
       <div class="post-meta">
@@ -215,7 +218,7 @@ function detailTemplate(post, related) {
     </header>
     ${post.featured_image_url ? `<img class="post-featured-image" src="${escapeHtml(post.featured_image_url)}" alt="" loading="eager">` : ""}
     <div class="post-body">${sanitizeRichText(post.body_html || "")}</div>
-    ${gallery}
+    ${gallery ? `<div class="image-gallery">${gallery}</div>` : ""}
     ${attachments ? `<div class="attachment-list">${attachments}</div>` : ""}
     ${relatedHtml}
   `;
@@ -237,14 +240,21 @@ async function initMap() {
   const checkins = (data || [])
     .map(normalizeCheckin)
     .filter((item) => Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
-    .sort((a, b) => new Date(a.visited_at || a.created_at) - new Date(b.visited_at || b.created_at));
+    .sort((a, b) => new Date(a.visited_at) - new Date(b.visited_at) || a.sort_order - b.sort_order || new Date(a.created_at) - new Date(b.created_at));
   if (!checkins.length) {
     mapEl.innerHTML = `<p class="admin-message">No public check-ins yet.</p>`;
     if (timeline) timeline.innerHTML = "";
     return;
   }
-  renderLeafletMap(L, mapEl, card, checkins);
-  if (timeline) renderCheckinTimeline(timeline, card, checkins);
+  const media = await signedPublishedMediaMap({ gallery: checkins.flatMap(item => [item.cover_image_url, ...item.photos]) });
+  checkins.forEach(stop => {
+    stop.cover_image_url = media.get(stop.cover_image_url) || stop.cover_image_url;
+    stop.photos = stop.photos.map(photo => {
+      const url = photo.url || photo;
+      return { alt: photo.alt, url: media.get(url) || url };
+    }).filter(photo => photo.url !== stop.cover_image_url);
+  });
+  renderLeafletMap(L, mapEl, card, timeline, checkins);
 }
 
 async function fetchPublishedPostBySlug(slug) {
@@ -277,36 +287,30 @@ async function selectCheckIns() {
   return query("checkins");
 }
 
-function pinTemplate(checkin) {
-  const x = ((Number(checkin.longitude) + 180) / 360) * 100;
-  const y = ((90 - Number(checkin.latitude)) / 180) * 100;
-  return `<button class="map-pin" type="button" style="left:${x}%;top:${y}%" data-checkin-id="${checkin.id}" aria-label="${escapeHtml(checkin.location_name)}"></button>`;
-}
-
 function checkinCard(checkin) {
   const photos = checkin.photos.length
     ? `<div class="map-card-gallery">${checkin.photos.map((photo) => `<img src="${escapeHtml(photo.url || photo)}" alt="${escapeHtml(photo.alt || "")}" loading="lazy">`).join("")}</div>`
     : "";
   return `
     ${checkin.cover_image_url ? `<img src="${escapeHtml(checkin.cover_image_url)}" alt="" loading="lazy">` : ""}
-    <p class="eyebrow">${escapeHtml(new Date(checkin.visited_at).toLocaleDateString())}</p>
+    <p class="eyebrow">${formatDate(checkin.visited_at)}</p>
     <h2>${escapeHtml(checkin.location_name)}</h2>
     <p>${escapeHtml(checkin.journal_note || "")}</p>
     ${photos}
-    ${checkin.related_post_slug ? `<a class="button" href="/blog/${encodeURIComponent(checkin.related_post_slug)}">Read the article</a>` : ""}
+    ${checkin.related_post_slug ? `<a class="button" href="${postUrl({slug: checkin.related_post_slug})}">Read the article</a>` : ""}
   `;
 }
 
 function postSlugFromLocation(params) {
   const querySlug = params.get("slug");
-  if (querySlug) return decodeURIComponent(querySlug);
+  if (querySlug) return querySlug;
   const path = location.pathname.replace(/\/$/, "");
   if (path === "/blog/post" || path === "/blog/post.html" || path === "/blog") return "";
   return decodeURIComponent(path.replace(/^\/blog\//, ""));
 }
 
 function escapeAttribute(value) {
-  return String(value || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  return escapeHtml(String(value || "").replace(/[\x22\x27]/g, encodeURIComponent));
 }
 
 async function withSignedMedia(posts) {
@@ -321,6 +325,7 @@ function normalizeCheckin(checkin) {
   const cover = checkin.cover_image_url ? [{ url: checkin.cover_image_url }] : [];
   return {
     ...checkin,
+    visited_at: String(checkin.visited_at).slice(0, 10),
     latitude: Number(checkin.latitude),
     longitude: Number(checkin.longitude),
     photos: photos.length ? photos : cover
@@ -344,43 +349,53 @@ function logMapError(error) {
   }
 }
 
-function renderLeafletMap(L, container, card, checkins) {
+function renderLeafletMap(L, container, card, timeline, stops) {
   container.innerHTML = "";
   const map = L.map(container, { scrollWheelZoom: false });
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: "&copy; OpenStreetMap"
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
   }).addTo(map);
-  const points = checkins.map((item) => [item.latitude, item.longitude]);
-  const route = L.polyline(points, { color: "#d3a650", weight: 3, opacity: 0.86 }).addTo(map);
-  checkins.forEach((checkin) => {
-    const marker = L.circleMarker([checkin.latitude, checkin.longitude], {
-      radius: 8,
-      color: "#070908",
-      weight: 2,
-      fillColor: "#d3a650",
-      fillOpacity: 1
-    }).addTo(map);
-    marker.on("click", () => {
-      card.innerHTML = checkinCard(checkin);
+  const points = stops.map(stop => [stop.latitude, stop.longitude]);
+  const route = L.polyline(points, { color: "#9e481d", weight: 4, opacity: 0.9 }).addTo(map);
+  const last = stops.length - 1;
+  const label = i => last === 0 ? "Only stop" : i === 0 ? "Start" : i === last ? "End" : `Stop ${i + 1}`;
+  const summary = container.closest("section").querySelector("[data-route-summary]");
+  summary.textContent = last ? `${stops[0].location_name} → ${stops[last].location_name} · ${stops.length} stops` : stops[0].location_name;
+  const fit = () => map.fitBounds(route.getBounds(), { padding: [42, 42], maxZoom: 12 });
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.textContent = "Show full route";
+  reset.addEventListener("click", fit);
+  summary.append(reset);
+  timeline.innerHTML = stops.map((stop, i) => `
+    <button type="button" class="checkin-timeline-item">
+      <span>${label(i)} · ${formatDate(stop.visited_at)}</span>
+      <strong>${escapeHtml(stop.location_name)}</strong>
+    </button>`).join("");
+  const markers = stops.map((stop, i) => {
+    const icon = L.divIcon({
+      className: "route-marker", iconSize: [32, 32], iconAnchor: [16, 16], html: String(i + 1)
     });
+    const marker = L.marker(points[i], { icon, title: `${label(i)} · ${stop.location_name}` }).addTo(map);
+    marker.on("click", () => select(i));
+    timeline.children[i].addEventListener("click", () => {
+      select(i);
+      map.setView(points[i], Math.max(map.getZoom(), 9));
+      card.scrollIntoView({ block: "nearest" });
+    });
+    return marker;
   });
-  map.fitBounds(route.getBounds().pad(0.2));
-  card.innerHTML = checkinCard(checkins[checkins.length - 1]);
-}
-
-function renderCheckinTimeline(timeline, card, checkins) {
-  timeline.innerHTML = checkins.map((checkin) => `
-    <button type="button" class="checkin-timeline-item" data-checkin-id="${escapeHtml(checkin.id)}">
-      <span>${escapeHtml(formatDate(checkin.visited_at || checkin.created_at))}</span>
-      <strong>${escapeHtml(checkin.location_name)}</strong>
-      <em>${escapeHtml(checkin.journal_note || "")}</em>
-    </button>
-  `).join("");
-  timeline.querySelectorAll("[data-checkin-id]").forEach((button) => button.addEventListener("click", () => {
-    const checkin = checkins.find((item) => item.id === button.dataset.checkinId);
-    if (checkin) card.innerHTML = checkinCard(checkin);
-  }));
+  function select(index) {
+    card.innerHTML = checkinCard(stops[index]);
+    markers.forEach((marker, i) => {
+      marker.getElement().classList.toggle("selected", i === index);
+      marker.setZIndexOffset(i === index ? 500 : 0);
+      timeline.children[i].setAttribute("aria-pressed", String(i === index));
+    });
+  }
+  fit();
+  select(0);
+  new ResizeObserver(() => map.invalidateSize()).observe(container);
 }
 
 function setMeta(name, content, attr = "name") {
@@ -388,7 +403,7 @@ function setMeta(name, content, attr = "name") {
   if (meta && content) meta.setAttribute("content", content);
 }
 
-async function signedPublishedMediaMap(post) {
+async function signedPublishedMediaMap(post, preview = false) {
   const haystack = [
     post.featured_image_url,
     post.og_image_url,
@@ -397,7 +412,9 @@ async function signedPublishedMediaMap(post) {
     JSON.stringify(post.gallery || []),
     JSON.stringify(post.attachments || [])
   ].filter(Boolean).join(" ");
-  const { data } = await supabase.from("media").select("url,path").eq("is_public", true);
+  if (!haystack.includes("/storage/v1/object/")) return new Map();
+  const query = supabase.from("media").select("url,path");
+  const { data } = await (preview ? query : query.eq("is_public", true));
   const referenced = (data || []).filter((item) => item.url && haystack.includes(item.url));
   const entries = await Promise.all(referenced.map(async (item) => {
     const { data: signed } = await supabase.storage.from("media").createSignedUrl(item.path, 60 * 60);
@@ -429,21 +446,4 @@ function applySignedMedia(post, mediaMap) {
       url: replace(item.url)
     }))
   };
-}
-
-function sanitizeRichText(html) {
-  return DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: [
-      "a", "b", "blockquote", "br", "caption", "code", "div", "em", "figcaption", "figure", "h2", "h3", "h4",
-      "hr", "i", "iframe", "img", "li", "ol", "p", "pre", "span", "strong", "table", "tbody", "td", "th",
-      "thead", "tr", "u", "ul", "input"
-    ],
-    ALLOWED_ATTR: [
-      "allow", "allowfullscreen", "alt", "checked", "class", "colspan", "datetime", "download", "height",
-      "href", "loading", "rel", "rowspan", "src", "target", "title", "type", "width"
-    ],
-    ADD_TAGS: ["iframe"],
-    ADD_ATTR: ["allowfullscreen"],
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|\/)/i
-  });
 }

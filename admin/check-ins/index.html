@@ -52,13 +52,13 @@ robots: noindex, nofollow
         <label>Visibility
           <select name="is_public">
             <option value="true">Public</option>
-            <option value="false">Private</option>
+            <option value="false" selected>Private</option>
           </select>
         </label>
         <label>Sort order <input name="sort_order" type="number" step="1" value="0"></label>
 
         <div class="admin-actions stacked">
-          <button class="button" type="submit">Publish check-in</button>
+          <button class="button" type="submit">Save check-in</button>
           <button class="button secondary" type="button" data-use-current-location>Use current location</button>
           <button class="button secondary" type="button" data-new-checkin>New check-in</button>
         </div>
@@ -71,7 +71,7 @@ robots: noindex, nofollow
           <button class="button secondary" type="button" data-search-location>Search map</button>
         </div>
         <div class="checkin-map" data-checkin-map aria-label="Interactive check-in map"></div>
-        <p class="admin-message" data-checkin-map-message>Drop a pin on the map to set coordinates.</p>
+        <p class="admin-message" data-checkin-map-message>Drop a pin or use your location. Public check-ins show the exact pin on your route.</p>
         <div class="admin-table" data-checkin-list></div>
       </div>
     </div>
