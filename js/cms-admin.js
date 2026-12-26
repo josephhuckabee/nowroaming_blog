@@ -304,7 +304,7 @@ async function importDrafts(event) {
 function editPostHref(id) {
   return location.hostname === "localhost" || location.hostname === "127.0.0.1"
     ? `/admin/posts/edit/?id=${id}`
-    : `/admin/posts/${id}/edit/`;
+    : `/admin/posts/edit/?id=${id}`;
 }
 
 async function initEditor() {
