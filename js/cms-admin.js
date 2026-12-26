@@ -1524,8 +1524,12 @@ function parseJsonField(value, fallback) {
 
 async function safeRefreshMediaFlags() {
   try {
-    await supabase.rpc("refresh_media_public_flags");
-  } catch {
-    /* The migration may not be applied yet in local projects. */
+    const { error } = await supabase.rpc("refresh_media_public_flags");
+    if (error) throw error;
+    return true;
+  } catch (error) {
+    console.error("Media permissions refresh failed:", error);
+    alert("Content saved, but media permissions could not be updated: " + error.message);
+    return false;
   }
 }
