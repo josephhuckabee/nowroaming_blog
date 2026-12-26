@@ -236,7 +236,7 @@ textarea:focus-visible,
   position: absolute;
   inset: 0;
   z-index: -3;
-  background-image: url("../images/now-roaming-hero.png");
+  background-image: url("../images/hero-vietnam.jpeg");
   background-size: cover;
   background-position: center;
   filter: saturate(0.92) contrast(1.08) brightness(0.8);
@@ -249,8 +249,8 @@ textarea:focus-visible,
   inset: 0;
   z-index: -2;
   background:
-    linear-gradient(90deg, rgba(7, 9, 8, 0.92) 0%, rgba(7, 9, 8, 0.64) 38%, rgba(7, 9, 8, 0.2) 70%),
-    linear-gradient(0deg, #070908 0%, rgba(7, 9, 8, 0.34) 34%, rgba(7, 9, 8, 0.12) 100%);
+    linear-gradient(90deg, rgba(7, 9, 8, 0.45) 0%, rgba(7, 9, 8, 0.25) 38%, rgba(7, 9, 8, 0.05) 100%),
+    linear-gradient(0deg, #070908 0%, rgba(7, 9, 8, 0.10) 20%, transparent 50%);
 }
 
 .hero-inner,
@@ -1758,3 +1758,13 @@ section {
 .draft-import summary { cursor: pointer; color: var(--gold); }
 .draft-import input { max-width: 100%; padding: 12px; }
 .nav-links.open { max-height: calc(100dvh - 88px); overflow-y: auto; }
+
+/* Hero readability */
+.hero .hero-copy {
+  color: #f5f2eb;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+.hero .eyebrow {
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.8);
+}

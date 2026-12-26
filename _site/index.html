@@ -25,6 +25,7 @@
   <meta name="twitter:image" content="https://youarenowroaming.com/images/now-roaming-hero.png">
   <title>Now Roaming | You Are Now Roaming</title>
   <link rel="stylesheet" href="/css/styles.css">
+  <script src="/vendor/supabase.js" defer></script>
   <script type="application/ld+json">
     {
   "@context": "https://schema.org",
@@ -55,13 +56,16 @@
       <div class="nav-links" id="nav-links">
         <a href="/blog/">Journal</a>
         <a href="/map/">Routes</a>
-        <a href="/#notes">Field Notes</a>
-        <a href="/#subscribe">Subscribe</a>
+        <a href="/field-notes/">Field Notes</a>
+        <a href="/subscribe/">Subscribe</a>
+        <a href="/blog/#search" aria-label="Search journal" class="nav-search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>Search</span></a>
+        <a href="/admin/login/" data-login-link>Log in</a>
         <details class="admin-nav-menu" data-admin-nav hidden>
           <summary>Admin</summary>
           <div>
             <a href="/admin/">CMS Dashboard</a>
             <a href="/admin/posts/">Posts / Journal</a>
+            <a href="/admin/field-notes/">Field Notes</a>
             <a href="/admin/media/">Media</a>
             <a href="/admin/settings/">Settings</a>
             <a href="/admin/check-ins/">Check-ins / Routes</a>
@@ -79,30 +83,12 @@
     <p class="eyebrow">Travel Journal / Inner Compass</p>
     <h1>Now Roaming</h1>
     <p class="tagline">It's good to be lost.</p>
-    <p class="hero-copy">A record of movement, grit, wonder, and the quiet work of becoming clear. Follow the routes, rituals, meals, storms, strangers, and thresholds that shape a life in motion.
-
-
-
-      I have no idea what im doing, but im going to do it anyway. This is a travel blog about the path, the practice of roaming, and the inner work that makes it all feel like more than just a vacation.
-    </p>
+    <p class="hero-copy">I have no idea what I’m doing, but I’m going to do it anyway. These are my travel stories, the paths I’ve taken and the things I’ve learned along the way.</p>
     <div class="hero-actions">
-      <a class="button" href="#journal">Read the Journal</a>
-      <a class="button secondary" href="#routes">Trace the Path</a>
+      <a class="button" href="/blog/">Read the Journal</a>
+      <a class="button secondary" href="/map/">Trace the Path</a>
     </div>
-    <div class="hero-stats" aria-label="Travel highlights">
-      <div class="stat">
-        <strong data-home-post-count>0</strong>
-        <span>Open routes</span>
-      </div>
-      <div class="stat">
-        <strong>42</strong>
-        <span>Field notes</span>
-      </div>
-      <div class="stat">
-        <strong>01</strong>
-        <span>Inner path</span>
-      </div>
-    </div>
+
   </div>
 </section>
 
@@ -120,136 +106,28 @@
     </div>
   </section>
 
-  <section class="routes" id="routes">
+  <section id="routes" class="routes">
     <div class="section-inner">
-      <div class="section-heading">
-        <p class="eyebrow">Route Theory</p>
-        <h2>Routes as a photo feed</h2>
-        <p>Geo-tagged moments from the path: city arrivals, meals, money notes, field observations, and the images that anchor each stop.</p>
-      </div>
+      <div class="section-heading"><h2>Routes</h2><a class="button secondary" href="/map/">Explore the map →</a></div>
+      <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<p class="route-summary" data-route-summary aria-live="polite"></p>
+<div class="map-shell" data-map-shell>
+  <div class="world-map" data-world-map aria-label="Interactive world map"></div>
+  <aside class="map-card" data-map-card aria-live="polite">
+    <p class="eyebrow">Check-in</p>
+    <h2>Routes</h2>
+    <p>Choose a stop to see its photos and notes.</p>
+  </aside>
+</div>
+<div class="checkin-timeline" data-map-timeline aria-label="Travel check-in timeline"></div>
 
-      <div class="route-feed" aria-label="Geo-tagged route photo feed">
-        
-          <article class="route-card">
-            
-              <a class="route-image-link" href="/posts/stop1_beijing/" aria-label="Read route post for Beijing, China">
-                <img src="/images/now-roaming-hero.png" alt="Dark tropical coastline path at dusk" loading="lazy">
-              </a>
-            
-            <div class="route-content">
-              <div class="route-topline">
-                <span>Beijing, China</span>
-                <time datetime="2026-07-16">2026-07-16</time>
-              </div>
-              <div class="route-geotag">
-                <span aria-hidden="true">+</span>
-                <span>39.9042 N, 116.4074 E</span>
-              </div>
-              <div class="category-tags" aria-label="Route category">
-                <span>Arrivals</span>
-              </div>
-              <p>First morning after the long flight. Heat, humidity, and the strange calm of actually doing the thing.</p>
-            </div>
-          </article>
-        
-          <article class="route-card">
-            
-              <a class="route-image-link" href="/posts/stop2_chongching/" aria-label="Read route post for Chongqing, China">
-                <img src="/images/now-roaming-hero.png" alt="Lantern-lit path through tropical darkness" loading="lazy">
-              </a>
-            
-            <div class="route-content">
-              <div class="route-topline">
-                <span>Chongqing, China</span>
-                <time datetime="2026-07-20">2026-07-20</time>
-              </div>
-              <div class="route-geotag">
-                <span aria-hidden="true">+</span>
-                <span>29.5630 N, 106.5516 E</span>
-              </div>
-              <div class="category-tags" aria-label="Route category">
-                <span>Arrivals</span>
-              </div>
-              <p>City lights stacked into the hills. A place I had been imagining finally became physical.</p>
-            </div>
-          </article>
-        
-          <article class="route-card">
-            
-              <a class="route-image-link" href="/posts/stop3_seoul/" aria-label="Read route post for Seoul, South Korea">
-                <img src="/images/now-roaming-hero.png" alt="Moody coastline and palms at dusk" loading="lazy">
-              </a>
-            
-            <div class="route-content">
-              <div class="route-topline">
-                <span>Seoul, South Korea</span>
-                <time datetime="2026-08-02">2026-08-02</time>
-              </div>
-              <div class="route-geotag">
-                <span aria-hidden="true">+</span>
-                <span>37.5665 N, 126.9780 E</span>
-              </div>
-              <div class="category-tags" aria-label="Route category">
-                <span>Thoughts</span>
-              </div>
-              <p>A reset day. Coffee, transit, distance from home, and the first honest notes about what this trip is for.</p>
-            </div>
-          </article>
-        
-          <article class="route-card">
-            
-              <a class="route-image-link" href="/posts/stop4_tokyo/" aria-label="Read route post for Tokyo, Japan">
-                <img src="/images/now-roaming-hero.png" alt="Quiet path toward a glowing horizon" loading="lazy">
-              </a>
-            
-            <div class="route-content">
-              <div class="route-topline">
-                <span>Tokyo, Japan</span>
-                <time datetime="2026-08-12">2026-08-12</time>
-              </div>
-              <div class="route-geotag">
-                <span aria-hidden="true">+</span>
-                <span>35.6762 N, 139.6503 E</span>
-              </div>
-              <div class="category-tags" aria-label="Route category">
-                <span>Packing / Buying / Spending</span>
-              </div>
-              <p>What earns space in the bag, what drains the budget, and what is actually worth carrying.</p>
-            </div>
-          </article>
-        
-      </div>
     </div>
   </section>
 
   <section id="notes">
     <div class="section-inner">
-      <div class="section-heading">
-        <h2>Field notes for the path</h2>
-        <p>Short observations from the edge of movement: the practices, objects, and decisions that make roaming feel grounded.</p>
-      </div>
-
-      <div class="notes-grid">
-        
-          <article class="field-note">
-            <span class="number">01</span>
-            <h3>Travel light, pay attention</h3>
-            <p>The best gear disappears. The best memories get sharper when there is space to receive them.</p>
-          </article>
-        
-          <article class="field-note">
-            <span class="number">02</span>
-            <h3>Eat where the smoke is</h3>
-            <p>A line outside a tiny stall is usually better guidance than a hundred polished recommendations.</p>
-          </article>
-        
-          <article class="field-note">
-            <span class="number">03</span>
-            <h3>Leave room for silence</h3>
-            <p>Not every view needs a caption. Some places do their work after the camera goes down.</p>
-          </article>
-        
-      </div>
+      <div class="section-heading"><h2>Field Notes</h2><a class="button secondary" href="/field-notes/">All notes →</a></div>
+      <div class="notes-grid" data-notes data-limit="3"></div>
     </div>
   </section>
 
@@ -264,22 +142,26 @@
   <section id="subscribe">
     <div class="section-inner">
       <div class="newsletter">
-        <div>
-          <p class="eyebrow">Dispatches</p>
-          <h2>Get the next route</h2>
-          <p>Monthly notes from the road: essays, itineraries, hard-won travel lessons, and the inner weather behind the outer miles.</p>
-        </div>
-        <form class="signup" aria-label="Subscribe to Now Roaming updates">
-          <label class="sr-only" for="email">Email address</label>
-          <input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email" required>
-          <button type="submit">Join</button>
-        </form>
-      </div>
+  <div>
+    <p class="eyebrow">Now Roaming by email</p>
+    <h2>Letters from the road</h2>
+    <p>Join my mailing list for new travel stories, field notes and routes.</p>
+  </div>
+  <form class="signup" method="post" aria-label="Subscribe to Now Roaming updates">
+    <label class="sr-only" for="email">Email address</label>
+    <input id="email" name="email" type="email" placeholder="you@example.com" autocomplete="email" maxlength="254" required>
+    <button type="submit" disabled>Subscribe</button>
+    <p role="status" aria-live="polite"></p>
+  </form>
+</div>
+
     </div>
   </section>
 </main>
 
 <script type="module" src="/js/cms-public.js"></script>
+<script type="module" src="/js/notes.js"></script>
+<script type="module" src="/js/subscribe.js"></script>
 
 
   <footer class="site-footer">
@@ -292,9 +174,9 @@
 
   <script>
     window.NOW_ROAMING_CMS = {
-  "supabaseUrl": "https://mvwqnrjgjzqwyfnbdwzy.supabase.co",
-  "supabaseAnonKey": "sb_publishable_n9MrMvoITnyinLPeoN6bjg_vOKVsHGa",
-  "adminEmail": "joseph.rtw.backpacking@gmail.com",
+  "supabaseUrl": "",
+  "supabaseAnonKey": "",
+  "adminEmail": "",
   "siteUrl": "https://youarenowroaming.com"
 };
   </script>
